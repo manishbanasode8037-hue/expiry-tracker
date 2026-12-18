@@ -1,211 +1,141 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Expiry Tracker</title>
-<style>
- body{font-family:sans-serif;margin:0;background:#f4f4f4}
- h1{background:#1565c0;color:#fff;margin:0;padding:16px;font-size:20px}
- .box{background:#fff;margin:12px;padding:14px;border-radius:10px}
- button{background:#1565c0;color:#fff;border:0;padding:12px 16px;border-radius:8px;font-size:16px;margin:4px 0;width:100%}
- input{width:100%;padding:10px;margin:4px 0 10px;font-size:16px;box-sizing:border-box}
- .item{border-bottom:1px solid #ddd;padding:8px 0}
- .soon{color:#c62828;font-weight:bold}
- #alert{background:#ffebee;border:2px solid #c62828;color:#b71c1c}
- #status{color:#555;font-size:14px}
- .thumb{width:70px;height:70px;object-fit:cover;border-radius:6px;float:left;margin-right:10px}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expiry Tracker</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { margin: 0; padding: 16px; background: #f4f6f8; color: #1f2937; }
+    .container { max-width: 820px; margin: 0 auto; background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    h1 { margin: 0 0 16px; font-size: 22px; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    input, button { padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; }
+    button { background: #111827; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #374151; }
+    button.danger { background: #b91c1c; padding: 6px 10px; font-size: 12px; }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+    .toolbar input { flex: 1; min-width: 180px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; }
+    th { background: #f9fafb; }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .expired { background: #fee2e2; color: #991b1b; }
+    .soon { background: #fef3c7; color: #92400e; }
+    .ok { background: #dcfce7; color: #166534; }
+  </style>
 </head>
 <body>
-<h1>Expiry Tracker</h1>
+  <div class="container">
+    <h1>Expiry Tracker</h1>
 
-<div class="box" id="alert" style="display:none"></div>
+    <form id="itemForm">
+      <input id="barcode" placeholder="Barcode / SKU" />
+      <input id="name" placeholder="Product Name" required />
+      <input id="qty" type="number" min="1" value="1" placeholder="Qty" required />
+      <input id="price" type="number" step="0.01" min="0" placeholder="Price (₹)" />
+      <input id="expiry" type="date" required />
+      <button type="submit">Add Item</button>
+    </form>
 
-<div class="box">
- <b>स्टेप 1: आगे की फोटो (नाम के लिए)</b>
- <button onclick="document.getElementById('front').click()">आगे की फोटो लें</button>
- <input type="file" id="front" accept="image/*" capture="environment" style="display:none">
- <b>स्टेप 2: पीछे की फोटो (एक्सपायरी और प्राइस के लिए)</b>
- <button onclick="document.getElementById('back').click()">पीछे की फोटो लें</button>
- <input type="file" id="back" accept="image/*" capture="environment" style="display:none">
- <div id="status"></div>
-</div>
+    <div class="toolbar">
+      <input id="search" placeholder="Search product or barcode..." />
+      <button type="button" class="secondary" id="exportCsv">Export CSV</button>
+    </div>
 
-<div class="box">
- <label>प्रोडक्ट का नाम</label>
- <input id="name">
- <label>एक्सपायरी डेट</label>
- <input id="exp" type="date">
- <label>MRP (रुपये)</label>
- <input id="price" type="number">
- <button onclick="saveItem()">सेव करें</button>
- <button onclick="addCal()" style="background:#2e7d32">5 दिन पहले का फोन रिमाइंडर बनाएँ</button>
-</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th>Qty</th>
+          <th>Price</th>
+          <th>Expiry</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="list"></tbody>
+    </table>
+  </div>
 
-<div class="box"><b>सेव किए गए प्रोडक्ट</b><div id="list"></div></div>
+  <script>
+    const KEY = "expiry_tracker_items_v1";
+    const form = document.getElementById("itemForm");
+    const list = document.getElementById("list");
+    const search = document.getElementById("search");
 
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-<script>
-const MONTHS={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
-let frontPhoto='';
+    const loadItems = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+    const saveItems = (items) => localStorage.setItem(KEY, JSON.stringify(items));
 
-function pad(n){return String(n).padStart(2,'0')}
-function iso(y,m,d){if(y<100)y+=2000;return y+'-'+pad(m)+'-'+pad(d)}
+    function getStatus(expiryStr) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const exp = new Date(expiryStr + "T00:00:00");
+      const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+      if (diffDays < 0) return { label: "Expired", cls: "expired" };
+      if (diffDays <= 7) return { label: `${diffDays}d left`, cls: "soon" };
+      return { label: `${diffDays}d left`, cls: "ok" };
+    }
 
-function findDates(text){
- const out=[];let m;
- const t=text.replace(/\s+/g,' ');
- const r1=/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/g;
- while((m=r1.exec(t)))out.push({pos:m.index,val:iso(+m[3],+m[2],+m[1])});
- const r2=/(\d{1,2})[ \-]?([A-Za-z]{3})[A-Za-z]*[ \-,.]*(\d{2,4})/g;
- while((m=r2.exec(t))){const mo=MONTHS[m[2].toLowerCase()];if(mo)out.push({pos:m.index,val:iso(+m[3],mo,+m[1])})}
- const r3=/([A-Za-z]{3})[A-Za-z]*[ \-\/.,]*(\d{4}|\d{2})\b/g;
- while((m=r3.exec(t))){const mo=MONTHS[m[1].toLowerCase()];if(mo)out.push({pos:m.index,val:iso(+m[2],mo,28)})}
- const r4=/\b(\d{1,2})[\/\-](\d{4})\b/g;
- while((m=r4.exec(t))){if(+m[1]>=1&&+m[1]<=12)out.push({pos:m.index,val:iso(+m[2],+m[1],28)})}
- return out;
-}
+    function render() {
+      const q = search.value.trim().toLowerCase();
+      const items = loadItems()
+        .filter(i => !q || i.name.toLowerCase().includes(q) || (i.barcode || "").toLowerCase().includes(q))
+        .sort((a, b) => a.expiry.localeCompare(b.expiry));
 
-function pickExpiry(text){
- const dates=findDates(text);
- if(!dates.length)return '';
- const key=/(exp|best before|use before|use by|expiry)/i;
- const t=text.replace(/\s+/g,' ');
- const k=t.search(key);
- if(k>=0){
-  const after=dates.filter(d=>d.pos>=k-5).sort((a,b)=>a.pos-b.pos);
-  if(after.length)return after[0].val;
- }
- return dates.map(d=>d.val).sort().pop();
-}
+      list.innerHTML = items.map((item) => {
+        const st = getStatus(item.expiry);
+        return `
+          <tr>
+            <td><strong>${item.name}</strong><br><small>${item.barcode || "-"}</small></td>
+            <td>${item.qty}</td>
+            <td>${item.price ? "₹" + item.price : "-"}</td>
+            <td>${item.expiry}</td>
+            <td><span class="badge ${st.cls}">${st.label}</span></td>
+            <td><button class="danger" onclick="removeItem('${item.id}')">Delete</button></td>
+          </tr>
+        `;
+      }).join("");
+    }
 
-function pickPrice(text){
- const r=/(?:MRP|M\.R\.P|Rs\.?|₹)[^\d]{0,12}(\d{1,6}(?:\.\d{1,2})?)/i;
- const m=text.match(r);
- return m?m[1]:'';
-}
+    window.removeItem = (id) => {
+      saveItems(loadItems().filter(i => i.id !== id));
+      render();
+    };
 
-function pickName(text){
- const lines=text.split('\n').map(s=>s.trim()).filter(s=>s.length>3);
- const good=lines.filter(l=>/[A-Za-z]{3}/.test(l));
- good.sort((a,b)=>b.length-a.length);
- return (good[0]||'').slice(0,60);
-}
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const items = loadItems();
+      items.push({
+        id: Date.now().toString(),
+        barcode: document.getElementById("barcode").value.trim(),
+        name: document.getElementById("name").value.trim(),
+        qty: Number(document.getElementById("qty").value) || 1,
+        price: document.getElementById("price").value,
+        expiry: document.getElementById("expiry").value
+      });
+      saveItems(items);
+      form.reset();
+      document.getElementById("qty").value = 1;
+      render();
+    });
 
-function toThumb(file){
- return new Promise(res=>{
-  const img=new Image();
-  img.onload=()=>{
-   const c=document.createElement('canvas');
-   c.width=140;c.height=140;
-   c.getContext('2d').drawImage(img,0,0,140,140);
-   res(c.toDataURL('image/jpeg',0.6));
-  };
-  img.src=URL.createObjectURL(file);
- });
-}
+    search.addEventListener("input", render);
 
-document.getElementById('front').addEventListener('change',async e=>{
- const f=e.target.files[0];
- if(!f)return;
- const st=document.getElementById('status');
- st.textContent='आगे की फोटो पढ़ रहा हूँ, थोड़ा रुकिए...';
- try{
-  frontPhoto=await toThumb(f);
-  const res=await Tesseract.recognize(f,'eng');
-  document.getElementById('name').value=pickName(res.data.text);
-  st.textContent='नाम आ गया। अब पीछे की फोटो लें।';
- }catch(err){
-  st.textContent='आगे की फोटो नहीं पढ़ पाया। नाम खुद लिख दें।';
- }
-});
+    document.getElementById("exportCsv").addEventListener("click", () => {
+      const items = loadItems();
+      const rows = [["Barcode", "Name", "Qty", "Price", "Expiry"], ...items.map(i => [i.barcode, i.name, i.qty, i.price, i.expiry])];
+      const csv = rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "expiry-tracker.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
 
-document.getElementById('back').addEventListener('change',async e=>{
- const f=e.target.files[0];
- if(!f)return;
- const st=document.getElementById('status');
- st.textContent='पीछे की फोटो पढ़ रहा हूँ, थोड़ा रुकिए...';
- try{
-  const res=await Tesseract.recognize(f,'eng');
-  const text=res.data.text;
-  document.getElementById('exp').value=pickExpiry(text);
-  document.getElementById('price').value=pickPrice(text);
-  st.textContent='एक्सपायरी और प्राइस आ गए। चेक करके सेव करें।';
- }catch(err){
-  st.textContent='पीछे की फोटो नहीं पढ़ पाया। खुद भर दें।';
- }
-});
-
-function getItems(){return JSON.parse(localStorage.getItem('items')||'[]')}
-function setItems(a){localStorage.setItem('items',JSON.stringify(a))}
-
-function saveItem(){
- const name=document.getElementById('name').value.trim();
- const exp=document.getElementById('exp').value;
- const price=document.getElementById('price').value;
- if(!name||!exp){alert('नाम और एक्सपायरी डेट जरूरी हैं');return}
- const items=getItems();
- items.push({name,exp,price,photo:frontPhoto});
- setItems(items);
- document.getElementById('name').value='';
- document.getElementById('exp').value='';
- document.getElementById('price').value='';
- frontPhoto='';
- document.getElementById('status').textContent='सेव हो गया।';
- renderList();
-}
-
-function daysLeft(exp){
- const today=new Date();today.setHours(0,0,0,0);
- return Math.round((new Date(exp)-today)/86400000);
-}
-
-function renderList(){
- const items=getItems().sort((a,b)=>a.exp.localeCompare(b.exp));
- const el=document.getElementById('list');
- el.innerHTML='';
- const soon=[];
- items.forEach((it,i)=>{
-  const d=daysLeft(it.exp);
-  if(d<=5)soon.push({it,d});
-  const div=document.createElement('div');
-  div.className='item';
-  const cls=d<=5?'soon':'';
-  const when=d<0?'एक्सपायर हो चुका':d+' दिन बाकी';
-  div.innerHTML=(it.photo?'<img class="thumb" src="'+it.photo+'">':'')+'<b>'+it.name+'</b><br>एक्सपायरी: '+it.exp+' (<span class="'+cls+'">'+when+'</span>)<br>MRP: '+(it.price||'-')+' <a href="#" onclick="delItem('+i+');return false">हटाएँ</a><div style="clear:both"></div>';
-  el.appendChild(div);
- });
- const box=document.getElementById('alert');
- if(soon.length){
-  box.style.display='block';
-  box.innerHTML='<b>ध्यान दें! ये जल्दी एक्सपायर होंगे:</b>'+soon.map(s=>'<div>'+s.it.name+' : '+(s.d<0?'एक्सपायर हो चुका':s.d+' दिन बाकी')+'</div>').join('');
- }else{
-  box.style.display='none';
- }
-}
-
-function addCal(){
- const name=document.getElementById('name').value.trim();
- const exp=document.getElementById('exp').value;
- if(!name||!exp){alert('पहले नाम और एक्सपायरी डेट भरें');return}
- const d=new Date(exp);
- d.setDate(d.getDate()-5);
- const s=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
- const e2=new Date(d);e2.setDate(e2.getDate()+1);
- const e=e2.getFullYear()+pad(e2.getMonth()+1)+pad(e2.getDate());
- const url='https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(name+' 5 दिन में एक्सपायर होगा')+'&dates='+s+'/'+e;
- window.open(url,'_blank');
-}
-
-function delItem(i){
- const items=getItems().sort((a,b)=>a.exp.localeCompare(b.exp));
- items.splice(i,1);
- setItems(items);
- renderList();
-}
-
-renderList();
-</script>
+    render();
+  </script>
 </body>
 </html>
